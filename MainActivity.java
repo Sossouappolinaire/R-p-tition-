@@ -56,6 +56,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         enMenu = false;
         lecon++;
         if (tts != null) tts.stop();
+        arreterAudio();
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -182,14 +183,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         bouton(voixLigne, (fille ? "✅ " : "") + "👧 Fille", 0xFFD81B60, v -> voix(1.6f, "Bonjour, je suis la voix de fille"));
         bouton(voixLigne, (fille ? "" : "✅ ") + "👦 Garçon", BLEU, v -> voix(1.3f, "Bonjour, je suis la voix de garçon"));
         bouton(colonne(), "🎓 Lire par classe", 0xFF00897B, v -> classes());
-        bouton(colonne(), "🔤 Les syllabes", ORANGE, v -> { partie = 0; lettres(); });
+        bouton(colonne(), "🔤 Les syllabes", ORANGE, v -> { partie = 0; lire(-1); });
         bouton(colonne(), "📖 Lire les mots", VIOLET, v -> { partie = 1; lire(-1); });
-        bouton(colonne(), "💬 Lire les phrases", 0xFFC62828, v -> { partie = 2; lire(-1); });
+        bouton(colonne(), "💬 Lire les phrases", 0xFFC62828, v -> titres());
         bouton(colonne(), "📘 Les manuels", BLEU, v -> manuels());
         bouton(colonne(), "⛅ La météo du Bénin", ORANGE, v -> maPosition());
-        bouton(colonne(), "🔢 Calculs CI au CM2", 0xFF00897B, v -> calculsCI());
-        bouton(colonne(), "➕ L'addition", VERT, v -> { score = 0; calcul(true); });
-        bouton(colonne(), "➖ La soustraction", BLEU, v -> { score = 0; calcul(false); });
+        bouton(colonne(), "🔢 Mathématiques", 0xFF00897B, v -> { score = 0; exercice(memoire.getInt("calcul", 0) % CalculsCI.LISTE.length); });
     }
 
     static final String ALPHABET = "abcdefghijklmnopqrstuvwxyz";
@@ -242,7 +241,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         String image = "", texte = "";
         Scene() {
             super(MainActivity.this);
-            page.addView(this, new LinearLayout.LayoutParams(-1, getResources().getDisplayMetrics().widthPixels * 4 / 3 - 64));
+            page.addView(this, new LinearLayout.LayoutParams(-1, getResources().getDisplayMetrics().widthPixels * 3 / 4));
         }
         void montrer(String i, String t) { image = i; texte = t; invalidate(); }
         @Override protected void onDraw(android.graphics.Canvas c) {
@@ -260,7 +259,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private List<Video.Diapo> contenu(int n) {
         List<Video.Diapo> d = new ArrayList<>();
         if (partie == 0) {
-            for (String entree : liste(ALPHABET.charAt(n))) {
+            for (int l = 0; l < 26; l++)
+            for (String entree : liste(ALPHABET.charAt(l))) {
                 String[] p = entree.split("=");
                 StringBuilder ecrit = new StringBuilder(), parle = new StringBuilder();
                 for (char x : p[0].toCharArray()) {
@@ -268,7 +268,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     ecrit.append(x);
                     parle.append(x == 'é' ? "é" : NOMS[ALPHABET.indexOf(x)]).append(", ");
                 }
-                d.add(new Video.Diapo(EXEMPLES[n].split(":")[1], ecrit + " = " + p[0], parle + " ça fait, " + p[1]));
+                d.add(new Video.Diapo(EXEMPLES[l].split(":")[1], ecrit + " = " + p[0], parle + " ça fait, " + p[1]));
             }
         } else if (partie == 1) {
             for (String entree : String.join(",", Mots.LISTE).split(",")) {
@@ -299,7 +299,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             for (String ligne : memoire.getString("manuel" + classe, "").split("(?<=[.!?…])\\s+|\\n+"))
                 if (!ligne.trim().isEmpty()) d.add(new Video.Diapo("📘", ligne.trim(), ligne.trim()));
         } else if (partie == 8) {
-            for (String ligne : Lectures.TEXTES[classe][n].split("\\|"))
+            for (String ligne : textes(classe).get(n).split("\\|"))
                 d.add(new Video.Diapo("📖", ligne, ligne));
         } else if (partie == 6) {
             for (String ligne : Ecriture.TEXTES[classe][n].split("\\|"))
@@ -323,7 +323,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         bouton(colonne(), "📘 CI : les 34 leçons", 0xFF00897B, v -> leconsCI());
         for (int i = 0; i < Classes.NOMS.length; i++) {
             final int k = i;
-            bouton(colonne(), "🎓 " + Classes.NOMS[i], VIOLET, v -> { classe = k; themes(); });
+            bouton(colonne(), "🎓 " + Classes.NOMS[i], VIOLET, v -> { classe = k; depuisTitres = false; themes(); });
         }
         bouton(colonne(), "⬅ Retour", ORANGE, v -> menu());
     }
@@ -482,6 +482,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     @Override public void onRequestPermissionsResult(int code, String[] noms, int[] reponses) {
         if (code == 8 && reponses.length > 0 && reponses[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
             Toast.makeText(this, "Touchez encore 🔔 pour activer", Toast.LENGTH_LONG).show();
+        if (code == 9 && reponses.length > 0 && reponses[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            Toast.makeText(this, "Touchez encore 🎤 pour enregistrer", Toast.LENGTH_LONG).show();
         if (code != 7) return;
         if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
                 == android.content.pm.PackageManager.PERMISSION_GRANTED) maPosition();
@@ -496,15 +498,35 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
     }
 
+    // l'état est lu dans le dossier de l'application à chaque affichage
     private void manuels() {
         nouvellePage("Les manuels");
         for (int i = 0; i < Classes.NOMS.length; i++) {
             final int k = i;
-            String action = fichierManuel(k).exists() ? "📕 Ouvrir " : k == 3 || k == 4 ? "🌐 Site INFRE " : "⬇ Télécharger ";
-            bouton(colonne(), action + Classes.NOMS[k], VIOLET, v -> { classe = k; ouvrirManuel(); });
-            bouton(colonne(), "📂 Mon PDF " + Classes.NOMS[k], ORANGE, v -> { classe = k; choisirPdf(); });
+            boolean present = fichierManuel(k).exists();
+            int longs = textes(k).size() - Lectures.TEXTES[k].length;
+            texte(Classes.NOMS[k], 26, VIOLET);
+            texte(!present ? "❌ Pas encore téléchargé"
+                : !fichierTextes(k).exists() ? "✅ Téléchargé, textes pas encore cherchés"
+                : longs == 0 ? "✅ Téléchargé, aucun long texte trouvé"
+                : "✅ Téléchargé, " + longs + " long(s) texte(s)", 18, present ? VERT : Color.DKGRAY);
+            String action = present ? "📕 Ouvrir" : k == 3 || k == 4 ? "🌐 Site INFRE" : "⬇ Télécharger";
+            bouton(colonne(), action, VIOLET, v -> { classe = k; ouvrirManuel(); });
+            if (longs > 0) bouton(colonne(), "📖 Voir les longs textes", 0xFFC62828, v -> longsTextes(k));
+            if (!present) bouton(colonne(), "📂 Ajouter mon PDF", ORANGE, v -> { classe = k; choisirPdf(); });
         }
         bouton(colonne(), "⬅ Menu", BLEU, v -> menu());
+    }
+
+    private void longsTextes(int k) {
+        nouvellePage("Longs textes " + Classes.NOMS[k]);
+        List<String> tous = textes(k);
+        for (int i = Lectures.TEXTES[k].length; i < tous.size(); i++) {
+            final int n = i;
+            bouton(colonne(), "📖 " + tous.get(i).split("\\|")[0], 0xFFC62828,
+                v -> { classe = k; partie = 8; depuisTitres = true; lire(n); });
+        }
+        bouton(colonne(), "⬅ Manuels", ORANGE, v -> manuels());
     }
 
     private void leconsCI() {
@@ -571,7 +593,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
 
     private void ouvrirManuel() {
-        if (fichierManuel(classe).exists()) { voirManuel(classe, 0); return; }
+        if (fichierManuel(classe).exists()) {
+            Toast.makeText(this, "Ce manuel existe déjà", Toast.LENGTH_SHORT).show();
+            if (fichierTextes(classe).exists()) voirManuel(classe, 0);
+            else extraireTextes(classe);
+            return;
+        }
         String adresse = Lectures.MANUELS[classe];
         if (!adresse.contains("?file=")) {
             // pas de fichier connu (CE2, CM1) : on ouvre le site
@@ -630,7 +657,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 attente.dismiss();
-                if (reussi) { classe = k; voirManuel(k, 0); }
+                if (reussi) { classe = k; fichierTextes(k).delete(); extraireTextes(k); }
                 else Toast.makeText(this, "Échec : vérifiez la connexion ou le fichier PDF", Toast.LENGTH_LONG).show();
             });
         }).start();
@@ -656,7 +683,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             ViewGroupe l = ligne();
             bouton(l, "◀", VIOLET, v -> voirManuel(k, n - 1));
             bouton(l, "▶", VERT, v -> voirManuel(k, n + 1));
-            bouton(colonne(), "🗑 Changer de manuel", 0xFFC62828, v -> { fichierManuel(k).delete(); themes(); });
+            bouton(colonne(), "🗑 Changer de manuel", 0xFFC62828, v -> { fichierManuel(k).delete(); fichierTextes(k).delete(); themes(); });
             bouton(colonne(), "⬅ Retour", ORANGE, v -> themes());
         } catch (Exception e) {
             fichierManuel(k).delete();
@@ -665,42 +692,219 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
     }
 
+    // affiche tout le texte ; la phrase en cours de lecture est surlignée
+    private void surligner(TextView vue, List<Video.Diapo> phrases, int enCours) {
+        android.text.SpannableStringBuilder t = new android.text.SpannableStringBuilder();
+        for (int i = 0; i < phrases.size(); i++) {
+            int debut = t.length();
+            t.append(phrases.get(i).texte);
+            if (i == enCours)
+                t.setSpan(new android.text.style.BackgroundColorSpan(0xFFFFE082), debut, t.length(), 0);
+            t.append(partie == 8 ? " " : "\n\n");
+        }
+        vue.setText(t);
+    }
+
+    private boolean depuisTitres;
+    private android.media.MediaRecorder micro;
+    private android.media.MediaPlayer lecteur;
+
+    // toutes les lectures, rangées par titre
+    private void titres() {
+        nouvellePage("Choisis un texte");
+        for (int c = 0; c < Lectures.TEXTES.length; c++) {
+            texte(Classes.NOMS[c], 26, VIOLET);
+            List<String> tous = textes(c);
+            for (int i = 0; i < tous.size(); i++) {
+                final int cl = c, k = i;
+                bouton(colonne(), "📖 " + tous.get(i).split("\\|")[0], 0xFFC62828,
+                    v -> { classe = cl; partie = 8; depuisTitres = true; lire(k); });
+            }
+        }
+        bouton(colonne(), "⬅ Menu", ORANGE, v -> menu());
+    }
+
+    private java.io.File fichierVoix(int n) {
+        return new java.io.File(getFilesDir(), "voix_" + Classes.NOMS[classe] + "_" + n + ".m4a");
+    }
+
+    private void arreterAudio() {
+        if (micro != null) {
+            try { micro.stop(); } catch (RuntimeException e) { android.util.Log.w("voix", e); }
+            micro.release();
+            micro = null;
+        }
+        if (lecteur != null) {
+            lecteur.release();
+            lecteur = null;
+        }
+    }
+
+    private void ecouterVoix(int n) {
+        lecon++;
+        tts.stop();
+        arreterAudio();
+        try {
+            lecteur = new android.media.MediaPlayer();
+            lecteur.setDataSource(fichierVoix(n).getPath());
+            lecteur.prepare();
+            lecteur.start();
+        } catch (Exception e) {
+            Toast.makeText(this, "Aucune voix enregistrée pour ce texte", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void enregistrerVoix(int n, Button b) {
+        if (micro != null) {
+            arreterAudio();
+            b.setText("🎤 Enregistrer une voix d'enfant");
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 9);
+            return;
+        }
+        lecon++;
+        tts.stop();
+        arreterAudio();
+        try {
+            micro = new android.media.MediaRecorder();
+            micro.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            micro.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            micro.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            micro.setOutputFile(fichierVoix(n).getPath());
+            micro.prepare();
+            micro.start();
+            b.setText("⏹ Terminer l'enregistrement");
+        } catch (Exception e) {
+            arreterAudio();
+            Toast.makeText(this, "Micro indisponible", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private java.io.File fichierTextes(int k) {
+        return new java.io.File(getFilesDir(), "textes_" + Classes.NOMS[k] + ".txt");
+    }
+
+    // textes de l'application, puis ceux lus dans le manuel téléchargé
+    private List<String> textes(int k) {
+        List<String> tous = new ArrayList<>(Arrays.asList(Lectures.TEXTES[k]));
+        if (fichierTextes(k).exists()) {
+            try {
+                for (String ligne : java.nio.file.Files.readAllLines(fichierTextes(k).toPath()))
+                    if (!ligne.isEmpty()) tous.add(ligne);
+            } catch (Exception e) {
+                android.util.Log.w("textes", e);
+            }
+        }
+        return tous;
+    }
+
+    // reconnaît les pages du manuel et garde celles qui ont un long texte
+    private void extraireTextes(int k) {
+        if (android.os.Build.VERSION.SDK_INT < 26) { voirManuel(k, 0); return; }
+        final boolean[] stop = {false};
+        android.app.AlertDialog attente = new android.app.AlertDialog.Builder(this)
+            .setMessage("Lecture du manuel…").setCancelable(false)
+            .setNegativeButton("Arrêter", (d, w) -> stop[0] = true).show();
+        new Thread(() -> {
+            StringBuilder trouves = new StringBuilder();
+            int nombre = 0;
+            boolean fini = false;
+            com.google.mlkit.vision.text.TextRecognizer lecteurTexte = com.google.mlkit.vision.text.TextRecognition
+                .getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+            try (android.os.ParcelFileDescriptor f = android.os.ParcelFileDescriptor.open(fichierManuel(k), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                 android.graphics.pdf.PdfRenderer pdf = new android.graphics.pdf.PdfRenderer(f)) {
+                int total = pdf.getPageCount();
+                for (int n = 0; n < total && !stop[0] && !isDestroyed(); n++) {
+                    final String avance = "Lecture du manuel : page " + (n + 1) + " / " + total;
+                    runOnUiThread(() -> attente.setMessage(avance));
+                    android.graphics.Bitmap image;
+                    try (android.graphics.pdf.PdfRenderer.Page feuille = pdf.openPage(n)) {
+                        image = android.graphics.Bitmap.createBitmap(1200,
+                            1200 * feuille.getHeight() / feuille.getWidth(), android.graphics.Bitmap.Config.ARGB_8888);
+                        image.eraseColor(Color.WHITE);
+                        feuille.render(image, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    }
+                    String brut = com.google.android.gms.tasks.Tasks.await(lecteurTexte.process(
+                        com.google.mlkit.vision.common.InputImage.fromBitmap(image, 0))).getText().replace("|", " ").trim();
+                    image.recycle();
+                    // un long texte : au moins 40 mots et 3 phrases
+                    String suite = brut.replaceAll("\\s+", " ");
+                    String[] phrases = suite.split("(?<=[.!?…]) +");
+                    if (suite.split(" ").length < 40 || phrases.length < 3) continue;
+                    String titre = brut.split("\n")[0].trim();
+                    if (titre.length() > 40) titre = "Texte";
+                    else suite = suite.substring(Math.min(suite.length(), titre.length())).trim();
+                    trouves.append(titre).append(" (manuel, p. ").append(n + 1).append(")|")
+                        .append(String.join("|", suite.split("(?<=[.!?…]) +"))).append('\n');
+                    nombre++;
+                }
+                fini = !stop[0];
+                if (fini) java.nio.file.Files.write(fichierTextes(k).toPath(), trouves.toString().getBytes("UTF-8"));
+            } catch (Exception e) {
+                android.util.Log.w("textes", e);
+            } finally {
+                lecteurTexte.close();
+            }
+            final String message = fini ? nombre + " texte(s) ajouté(s) dans Lire les phrases" : "Lecture du manuel non terminée";
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                attente.dismiss();
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                voirManuel(k, 0);
+            });
+        }).start();
+    }
+
     private void lire(int n) {
         String lettre = n < 0 ? "" : String.valueOf(ALPHABET.charAt(n)).toUpperCase();
         String[] titres = {"Syllabes : ", "Mots : ", "Phrases : "};
-        nouvellePage(partie == 5 ? "CI : leçon " + (n + 1) : partie == 1 ? "Tous les mots" : partie == 2 ? "Toutes les phrases" : partie == 0 ? titres[0] + lettre : Classes.NOMS[classe] + (partie == 3 ? " : mots" : partie == 6 ? " : écriture" : partie == 7 ? " : mon manuel" : partie == 8 ? " : lecture" : " : phrases"));
-        Scene scene = new Scene();
+        nouvellePage(partie == 5 ? "CI : leçon " + (n + 1) : partie == 1 ? "Tous les mots" : partie == 2 ? "Toutes les phrases" : partie == 0 ? "Toutes les syllabes" : Classes.NOMS[classe] + (partie == 3 ? " : mots" : partie == 6 ? " : écriture" : partie == 7 ? " : mon manuel" : partie == 8 ? " : lecture" : " : phrases"));
+        // les textes s'affichent en entier, sans dessin au-dessus
+        boolean lecture = partie == 4 || partie == 6 || partie == 7 || partie == 8;
+        Scene scene = lecture ? null : new Scene();
+        TextView page_texte = lecture ? texte("", 26, Color.BLACK) : null;
         List<Video.Diapo> elements = contenu(n);
         barre = progression(elements.size(), 0);
+        if (partie == 8) {
+            Button b = bouton(colonne(), "🎤 Enregistrer une voix d'enfant", 0xFF00897B, null);
+            b.setOnClickListener(v -> enregistrerVoix(n, b));
+            bouton(colonne(), "👧🏾 Écouter la voix enregistrée", ORANGE, v -> ecouterVoix(n));
+        }
         List<Runnable> lectures = new ArrayList<>();
         ViewGroupe commandes = ligne();
         bouton(commandes, "▶", VERT, v -> jouer(n, lectures, ++lecon, 0));
         bouton(commandes, "⏹", BLEU, v -> { lecon++; tts.stop(); });
         bouton(commandes, "🎬", 0xFFC62828, v -> enregistrer(n));
-        for (Video.Diapo d : elements) {
-            Runnable r = () -> { scene.montrer(d.grand, d.texte); dire(d.parle); };
-            lectures.add(r);
-            bouton(colonne(), d.texte, ORANGE, v -> { lecon++; r.run(); });
-        }
-        bouton(colonne(), "⬅ Retour", VIOLET, v -> { if (partie == 0) lettres(); else if (partie < 3) menu(); else if (partie == 5) leconsCI(); else themes(); });
-        scene.montrer(elements.get(0).grand, elements.get(0).texte);
-        int numero = ++lecon;
-        page.postDelayed(() -> jouer(n, lectures, numero, 0), 800);
-    }
-
-    private void calculsCI() {
-        nouvellePage("Calculs par classe");
-        for (int i = 0; i < CalculsCI.LISTE.length; i++) {
+        for (int i = 0; i < elements.size(); i++) {
             final int k = i;
-            if (i == 0) texte("Classe de CI", 26, VIOLET);
-            else if (i >= 20 && i % 5 == 0) texte(new String[]{"CP", "CE1", "CE2", "CM1", "CM2"}[(i - 20) / 5], 26, VIOLET);
-            bouton(colonne(), (i + 1) + ". " + CalculsCI.LISTE[i].split(";")[0], VIOLET, v -> { score = 0; exercice(k); });
+            Video.Diapo d = elements.get(i);
+            Runnable r = () -> {
+                if (lecture) surligner(page_texte, elements, k);
+                else scene.montrer(d.grand, d.texte);
+                dire(d.parle);
+            };
+            lectures.add(r);
+            if (!lecture) bouton(colonne(), d.texte, ORANGE, v -> { lecon++; r.run(); });
         }
-        bouton(colonne(), "⬅ Menu", ORANGE, v -> menu());
+        bouton(colonne(), "⬅ Retour", VIOLET, v -> { if (partie < 3) menu(); else if (partie == 8 && depuisTitres) titres(); else if (partie == 5) leconsCI(); else themes(); });
+        if (lecture) surligner(page_texte, elements, -1);
+        else scene.montrer(elements.get(0).grand, elements.get(0).texte);
+        int numero = ++lecon;
+        page.postDelayed(() -> {
+            if (numero != lecon) return;
+            if (partie == 8 && fichierVoix(n).exists()) ecouterVoix(n);
+            else jouer(n, lectures, numero, 0);
+        }, 800);
     }
 
     private void exercice(int k) {
+        String niveau = k < 20 ? "CI" : new String[]{"CP", "CE1", "CE2", "CM1", "CM2"}[(k - 20) / 5];
+        memoire.edit().putInt("calcul", k).apply();
         nouvellePage(CalculsCI.LISTE[k].split(";")[0]);
+        texte(niveau + " : leçon " + (k + 1) + " / " + CalculsCI.LISTE.length, 20, BLEU);
         CalculsCI.Exercice e = CalculsCI.creer(k, hasard);
         texte("⭐ " + score, 24, VIOLET);
         sauter(texte(e.objets, 34, VIOLET));
@@ -722,7 +926,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 confettis();
                 dire("Bravo ! " + e.correction);
                 LinearLayout ici = page;
-                ici.postDelayed(() -> { if (page == ici && !enMenu) exercice(k); }, 4000);
+                ici.postDelayed(() -> { if (page == ici && !enMenu) exercice((k + 1) % CalculsCI.LISTE.length); }, 4000);
             });
         }
         bouton(colonne(), "🔊 Écouter", VERT, v -> dire(e.parle));
@@ -735,13 +939,17 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             exporter(d, "calcul_" + (k + 1));
         });
-        bouton(colonne(), "⬅ Leçons", BLEU, v -> calculsCI());
+        bouton(colonne(), "⏭ Suivant", ORANGE, v -> exercice((k + 1) % CalculsCI.LISTE.length));
+        bouton(colonne(), "➕ L'addition", VERT, v -> { score = 0; calcul(true); });
+        bouton(colonne(), "➖ La soustraction", BLEU, v -> { score = 0; calcul(false); });
+        bouton(colonne(), "⏮ Recommencer au début", VIOLET, v -> { score = 0; exercice(0); });
+        bouton(colonne(), "⬅ Menu", BLEU, v -> menu());
         LinearLayout ici = page;
         ici.postDelayed(() -> { if (page == ici) dire(e.parle); }, 600);
     }
 
     private void enregistrer(int n) {
-        String nom = partie == 5 ? "CI_lecon_" + (n + 1) : partie == 1 ? "tous_les_mots" : partie == 2 ? "toutes_les_phrases" : partie == 0 ? "syllabes_" + ALPHABET.charAt(n)
+        String nom = partie == 5 ? "CI_lecon_" + (n + 1) : partie == 1 ? "tous_les_mots" : partie == 2 ? "toutes_les_phrases" : partie == 0 ? "toutes_les_syllabes"
             : Classes.NOMS[classe] + (partie == 3 ? "_mots_" : partie == 6 ? "_ecriture_" : partie == 7 ? "_manuel_" : partie == 8 ? "_lecture_" : "_phrases_") + (n + 1);
         exporter(contenu(n), nom);
     }
@@ -777,7 +985,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private void jouer(int n, List<Runnable> lectures, int numero, int i) {
         if (numero != lecon) return;
         if (i >= lectures.size()) {
-            if (partie == 0) memoire.edit().putBoolean("l" + n, true).apply();
+            if (partie == 0)
+                for (int l = 0; l < 26; l++) memoire.edit().putBoolean("l" + l, true).apply();
             confettis();
             dire("Bravo ! Tu as fini la leçon");
             return;
@@ -799,6 +1008,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     @Override protected void onPause() {
         lecon++;
         if (tts != null) tts.stop();
+        arreterAudio();
         super.onPause();
     }
 
