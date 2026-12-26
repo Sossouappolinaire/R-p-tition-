@@ -14,6 +14,7 @@ jobs:
           gradle-version: '8.7'
       - run: mkdir -p app_src && cp *.java app_src/
       - run: mkdir -p app_res/drawable app_res/values && cp icone.xml app_res/drawable/ && cp strings.xml app_res/values/
+      - run: printf 'android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g\n' > gradle.properties
       - run: gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
