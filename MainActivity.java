@@ -183,8 +183,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         bouton(voixLigne, (fille ? "" : "✅ ") + "👦 Garçon", BLEU, v -> voix(1.3f, "Bonjour, je suis la voix de garçon"));
         bouton(colonne(), "🎓 Lire par classe", 0xFF00897B, v -> classes());
         bouton(colonne(), "🔤 Les syllabes", ORANGE, v -> { partie = 0; lettres(); });
-        bouton(colonne(), "📖 Lire les mots", VIOLET, v -> { partie = 1; lettres(); });
-        bouton(colonne(), "💬 Lire les phrases", 0xFFC62828, v -> { partie = 2; lettres(); });
+        bouton(colonne(), "📖 Lire les mots", VIOLET, v -> { partie = 1; lire(-1); });
+        bouton(colonne(), "💬 Lire les phrases", 0xFFC62828, v -> { partie = 2; lire(-1); });
+        bouton(colonne(), "📘 Les manuels", BLEU, v -> manuels());
+        bouton(colonne(), "⛅ La météo du Bénin", ORANGE, v -> maPosition());
         bouton(colonne(), "🔢 Calculs CI au CM2", 0xFF00897B, v -> calculsCI());
         bouton(colonne(), "➕ L'addition", VERT, v -> { score = 0; calcul(true); });
         bouton(colonne(), "➖ La soustraction", BLEU, v -> { score = 0; calcul(false); });
@@ -269,7 +271,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 d.add(new Video.Diapo(EXEMPLES[n].split(":")[1], ecrit + " = " + p[0], parle + " ça fait, " + p[1]));
             }
         } else if (partie == 1) {
-            for (String entree : Mots.LISTE[n].split(",")) {
+            for (String entree : String.join(",", Mots.LISTE).split(",")) {
                 String[] m = entree.split(":");
                 String entier = m[0].replace("-", "");
                 d.add(new Video.Diapo(m[1], m[0] + " " + entier, m[0].replace("-", ", ") + ". " + entier));
@@ -306,7 +308,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             for (String phrase : Classes.PHRASES[classe][n].split("\\|"))
                 d.add(new Video.Diapo("📖", phrase, phrase));
         } else {
-            for (String entree : Phrases.LISTE[n].split("\\|")) {
+            for (String entree : String.join("|", Phrases.LISTE).split("\\|")) {
                 String[] m = entree.split(":");
                 d.add(new Video.Diapo(m[1], m[0], m[0]));
             }
@@ -324,6 +326,185 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             bouton(colonne(), "🎓 " + Classes.NOMS[i], VIOLET, v -> { classe = k; themes(); });
         }
         bouton(colonne(), "⬅ Retour", ORANGE, v -> menu());
+    }
+
+    private void departements() {
+        nouvellePage("Météo du Bénin");
+        bouton(colonne(), "📍 Ma position", VERT, v -> maPosition());
+        for (int i = 0; i < Meteo.LIEUX.length; i++) {
+            final int k = i;
+            bouton(colonne(), Meteo.LIEUX[i][0], BLEU, v -> communes(k));
+        }
+        bouton(colonne(), "⬅ Menu", ORANGE, v -> menu());
+    }
+
+    private void communes(int k) {
+        nouvellePage(Meteo.LIEUX[k][0]);
+        for (String ville : Meteo.COMMUNES[k].split(",")) {
+            bouton(colonne(), ville, BLEU, v -> meteo(ville, null, null));
+        }
+        bouton(colonne(), "⬅ Départements", ORANGE, v -> departements());
+    }
+
+    // ville == null : le nom est cherché à partir de la position
+    private void meteo(String ville, String latitude, String longitude) {
+        nouvellePage("Météo");
+        TextView resultat = texte("Chargement…", 22, VIOLET);
+        final String[] parle = {""};
+        bouton(colonne(), "🔊 Écouter", VERT, v -> dire(parle[0]));
+        bouton(colonne(), "🔄 Actualiser", BLEU, v -> meteo(ville, latitude, longitude));
+        bouton(colonne(), "🗺 Départements", ORANGE, v -> departements());
+        bouton(colonne(), "⬅ Menu", VIOLET, v -> menu());
+        texte("Données : Open-Meteo.com", 14, VIOLET);
+        Button cloche = bouton(colonne(), MeteoJob.active(this) ? "🔕 Retirer la notification" : "🔔 Mettre en notification", 0xFF00897B, null);
+        final String[] choix = new String[3]; // nom, latitude, longitude
+        final String[][] derniere = {null};
+        cloche.setOnClickListener(v -> {
+            if (MeteoJob.active(this)) {
+                MeteoJob.arreter(this);
+                cloche.setText("🔔 Mettre en notification");
+                return;
+            }
+            if (derniere[0] == null) { Toast.makeText(this, "Attendez la météo", Toast.LENGTH_SHORT).show(); return; }
+            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 8);
+                return;
+            }
+            MeteoJob.activer(this, choix[0], choix[1], choix[2]);
+            MeteoJob.montrer(this, choix[0], derniere[0]);
+            cloche.setText("🔕 Retirer la notification");
+        });
+        final int numero = lecon;
+        new Thread(() -> {
+            String nom = ville != null ? ville : nomVille(Double.parseDouble(latitude), Double.parseDouble(longitude));
+            String[] m;
+            try {
+                String[] point = latitude != null ? new String[]{latitude, longitude} : Meteo.situer(nom);
+                m = Meteo.charger(nom, point[0], point[1]);
+                choix[0] = nom;
+                choix[1] = point[0];
+                choix[2] = point[1];
+                m[0] = "📍 " + nom + "\n" + m[0];
+            } catch (Exception e) {
+                m = new String[]{"Météo indisponible. Vérifiez la connexion internet.", "Météo indisponible"};
+            }
+            final String[] recu = m;
+            final boolean reussi = choix[0] != null;
+            runOnUiThread(() -> {
+                if (isDestroyed() || numero != lecon) return;
+                resultat.setText(recu[0]);
+                if (reussi) {
+                    // la notification suit la dernière ville consultée
+                    String[] sansVille = {recu[0].substring(recu[0].indexOf('\n') + 1), recu[1]};
+                    derniere[0] = sansVille;
+                    if (MeteoJob.active(this)) {
+                        MeteoJob.activer(this, choix[0], choix[1], choix[2]);
+                        MeteoJob.montrer(this, choix[0], sansVille);
+                    }
+                }
+                parle[0] = recu[1];
+                dire(recu[1]);
+            });
+        }).start();
+    }
+
+    private String nomVille(double latitude, double longitude) {
+        try {
+            List<android.location.Address> a = new android.location.Geocoder(this, Locale.FRANCE)
+                .getFromLocation(latitude, longitude, 1);
+            if (a != null && !a.isEmpty() && a.get(0).getLocality() != null) return a.get(0).getLocality();
+        } catch (Exception e) {
+            android.util.Log.w("meteo", e);
+        }
+        return "votre position";
+    }
+
+    private boolean attendReglages;
+
+    private void maPosition() {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION}, 7);
+            return;
+        }
+        android.location.LocationManager gestion = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+        String source = gestion.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+            ? android.location.LocationManager.NETWORK_PROVIDER
+            : gestion.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+            ? android.location.LocationManager.GPS_PROVIDER : null;
+        if (source == null) {
+            new android.app.AlertDialog.Builder(this)
+                .setMessage("Activez la localisation pour voir la météo de votre ville.")
+                .setPositiveButton("Activer", (d, w) -> {
+                    attendReglages = true;
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                })
+                .setNegativeButton("Choisir un département", (d, w) -> departements())
+                .show();
+            return;
+        }
+        nouvellePage("Recherche de votre position…");
+        bouton(colonne(), "🗺 Choisir un département", ORANGE, v -> departements());
+        final int numero = lecon;
+        try {
+            android.location.Location connue = gestion.getLastKnownLocation(source);
+            if (connue != null && System.currentTimeMillis() - connue.getTime() < 30 * 60000) {
+                meteoIci(connue);
+                return;
+            }
+            android.location.LocationListener ecoute = new android.location.LocationListener() {
+                @Override public void onLocationChanged(android.location.Location lieu) {
+                    if (numero == lecon) meteoIci(lieu);
+                }
+                @Override public void onStatusChanged(String s, int i, Bundle b) { }
+                @Override public void onProviderEnabled(String s) { }
+                @Override public void onProviderDisabled(String s) { }
+            };
+            gestion.requestSingleUpdate(source, ecoute, getMainLooper());
+            page.postDelayed(() -> {
+                if (numero != lecon) return;
+                gestion.removeUpdates(ecoute);
+                Toast.makeText(this, "Position introuvable", Toast.LENGTH_LONG).show();
+                departements();
+            }, 20000);
+        } catch (SecurityException e) {
+            departements();
+        }
+    }
+
+    private void meteoIci(android.location.Location lieu) {
+        meteo(null, String.format(Locale.US, "%.2f", lieu.getLatitude()),
+            String.format(Locale.US, "%.2f", lieu.getLongitude()));
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] noms, int[] reponses) {
+        if (code == 8 && reponses.length > 0 && reponses[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            Toast.makeText(this, "Touchez encore 🔔 pour activer", Toast.LENGTH_LONG).show();
+        if (code != 7) return;
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) maPosition();
+        else departements();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (attendReglages) {
+            attendReglages = false;
+            maPosition();
+        }
+    }
+
+    private void manuels() {
+        nouvellePage("Les manuels");
+        for (int i = 0; i < Classes.NOMS.length; i++) {
+            final int k = i;
+            String action = fichierManuel(k).exists() ? "📕 Ouvrir " : k == 3 || k == 4 ? "🌐 Site INFRE " : "⬇ Télécharger ";
+            bouton(colonne(), action + Classes.NOMS[k], VIOLET, v -> { classe = k; ouvrirManuel(); });
+            bouton(colonne(), "📂 Mon PDF " + Classes.NOMS[k], ORANGE, v -> { classe = k; choisirPdf(); });
+        }
+        bouton(colonne(), "⬅ Menu", BLEU, v -> menu());
     }
 
     private void leconsCI() {
@@ -485,9 +666,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
 
     private void lire(int n) {
-        String lettre = String.valueOf(ALPHABET.charAt(n)).toUpperCase();
+        String lettre = n < 0 ? "" : String.valueOf(ALPHABET.charAt(n)).toUpperCase();
         String[] titres = {"Syllabes : ", "Mots : ", "Phrases : "};
-        nouvellePage(partie == 5 ? "CI : leçon " + (n + 1) : partie < 3 ? titres[partie] + lettre : Classes.NOMS[classe] + (partie == 3 ? " : mots" : partie == 6 ? " : écriture" : partie == 7 ? " : mon manuel" : partie == 8 ? " : lecture" : " : phrases"));
+        nouvellePage(partie == 5 ? "CI : leçon " + (n + 1) : partie == 1 ? "Tous les mots" : partie == 2 ? "Toutes les phrases" : partie == 0 ? titres[0] + lettre : Classes.NOMS[classe] + (partie == 3 ? " : mots" : partie == 6 ? " : écriture" : partie == 7 ? " : mon manuel" : partie == 8 ? " : lecture" : " : phrases"));
         Scene scene = new Scene();
         List<Video.Diapo> elements = contenu(n);
         barre = progression(elements.size(), 0);
@@ -501,7 +682,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             lectures.add(r);
             bouton(colonne(), d.texte, ORANGE, v -> { lecon++; r.run(); });
         }
-        bouton(colonne(), "⬅ Retour", VIOLET, v -> { if (partie < 3) lettres(); else if (partie == 5) leconsCI(); else themes(); });
+        bouton(colonne(), "⬅ Retour", VIOLET, v -> { if (partie == 0) lettres(); else if (partie < 3) menu(); else if (partie == 5) leconsCI(); else themes(); });
         scene.montrer(elements.get(0).grand, elements.get(0).texte);
         int numero = ++lecon;
         page.postDelayed(() -> jouer(n, lectures, numero, 0), 800);
@@ -560,7 +741,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
 
     private void enregistrer(int n) {
-        String nom = partie == 5 ? "CI_lecon_" + (n + 1) : partie < 3 ? new String[]{"syllabes_", "mots_", "phrases_"}[partie] + ALPHABET.charAt(n)
+        String nom = partie == 5 ? "CI_lecon_" + (n + 1) : partie == 1 ? "tous_les_mots" : partie == 2 ? "toutes_les_phrases" : partie == 0 ? "syllabes_" + ALPHABET.charAt(n)
             : Classes.NOMS[classe] + (partie == 3 ? "_mots_" : partie == 6 ? "_ecriture_" : partie == 7 ? "_manuel_" : partie == 8 ? "_lecture_" : "_phrases_") + (n + 1);
         exporter(contenu(n), nom);
     }
